@@ -259,7 +259,14 @@ void ReadTrack(adfTYPE* drive)
 			}
 			fluxModeCounter++;
 		} else {
+#ifdef CHAMELEON96
+			// A short sector would otherwise acquire a valid MFM checksum
+			// over bytes left over from the previous read. Retry on the
+			// next poll, which seeks to the current sector again.
+			if (FileReadSec(&drive->file, mfm_data.sector_buffer) != 512) return;
+#else
 			FileReadSec(&drive->file, mfm_data.sector_buffer);
+#endif
 		}
 
 		EnableFpga();

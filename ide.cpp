@@ -810,7 +810,12 @@ inline int readhdd(drive_t *drive, uint32_t lba, int cnt, uint8_t *buf)
 	}
 	else
 	{
-		return FileReadAdv(drive->f, buf, cnt * 512, -1);
+		int bytes = FileReadAdv(drive->f, buf, cnt * 512, -1);
+#ifdef CHAMELEON96
+		// FileReadAdv can return a positive byte count on a short read at EOF.
+		if (bytes != cnt * 512 && is_minimig()) return -1;
+#endif
+		return bytes;
 	}
 }
 
@@ -818,6 +823,20 @@ static int read_send_block(ide_config *ide)
 {
 	uint8_t *buf = ide_xfer_buf(ide);
 	uint32_t cnt = ide->xfer_cnt;
+
+#ifdef CHAMELEON96
+	// Report a failed seek or read at the corresponding block boundary.
+	// A prefetched failure must wait until the Amiga takes the previous block.
+	if (ide->null && is_minimig())
+	{
+		ide->regs.io_size = 0;
+		ide->regs.status = ATA_STATUS_RDY | ATA_STATUS_ERR | ATA_STATUS_IRQ;
+		ide->regs.error = ATA_ERR_UNC;
+		ide->state = IDE_STATE_IDLE;
+		ide_set_regs(ide);
+		return 0;
+	}
+#endif
 
 	ide->xfer_lba += cnt;
 	ide->regs.sector_count -= cnt;
