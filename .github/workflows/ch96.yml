@@ -3,6 +3,7 @@ name: Build Chameleon96 Main
 on:
   push:
     branches: [master]
+    paths-ignore: ['releases/**']
   workflow_dispatch:
 
 permissions:
@@ -16,6 +17,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      filename: ${{ steps.package.outputs.filename }}
     env:
       TOOLCHAIN: gcc-arm-10.2-2020.11-x86_64-arm-none-linux-gnueabihf
       # Buildroot 2021.05, toolchain-external-arm-arm.hash
@@ -46,10 +49,10 @@ jobs:
       - name: Cross-compile Main
         run: |
           arm-none-linux-gnueabihf-gcc --version
-          echo "BUILD_DATE=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
           make BOARD=chameleon96
 
-      - name: Check the ARM hard-float executable and generate its checksum
+      - name: Check and package the ARM hard-float executable
+        id: package
         working-directory: bin
         run: |
           test -x MiSTer
@@ -58,13 +61,47 @@ jobs:
           grep -Eq 'Type: +EXEC' header.txt
           grep -Eq 'Machine: +ARM$' header.txt
           grep -F 'hard-float ABI' header.txt
-          sha256sum MiSTer | tee MiSTer.sha256 >> "$GITHUB_STEP_SUMMARY"
+          filename="Mister_$(date -u +%Y%m%d)"
+          install -m 755 MiSTer "$filename"
+          sha256sum "$filename" | tee "$filename.sha256" >> "$GITHUB_STEP_SUMMARY"
+          echo "filename=$filename" >> "$GITHUB_OUTPUT"
 
       - name: Upload MiSTer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: MiSTer_ch96_${{ env.BUILD_DATE }}
+          name: ${{ steps.package.outputs.filename }}
           path: |
-            bin/MiSTer
-            bin/MiSTer.sha256
+            bin/${{ steps.package.outputs.filename }}
+            bin/${{ steps.package.outputs.filename }}.sha256
           if-no-files-found: error
+
+  publish:
+    if: github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.build.outputs.filename }}
+          path: bin
+
+      - name: Verify and publish the dated binary
+        env:
+          FILENAME: ${{ needs.build.outputs.filename }}
+        run: |
+          (cd bin && sha256sum --check "$FILENAME.sha256")
+          install -Dm755 "bin/$FILENAME" "releases/$FILENAME"
+          git add -- "releases/$FILENAME"
+          if git diff --cached --quiet; then
+            echo "releases/$FILENAME is already current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "releases: $FILENAME"
+          git push origin HEAD:refs/heads/master
