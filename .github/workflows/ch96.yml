@@ -61,7 +61,7 @@ jobs:
           grep -Eq 'Type: +EXEC' header.txt
           grep -Eq 'Machine: +ARM$' header.txt
           grep -F 'hard-float ABI' header.txt
-          filename="Mister_$(date -u +%Y%m%d)"
+          filename="MiSTer_$(date -u +%Y%m%d)"
           install -m 755 MiSTer "$filename"
           sha256sum "$filename" | tee "$filename.sha256" >> "$GITHUB_STEP_SUMMARY"
           echo "filename=$filename" >> "$GITHUB_OUTPUT"
